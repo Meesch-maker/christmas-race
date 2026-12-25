@@ -122,9 +122,9 @@ function render(){
   const f=()=>{$('w').textContent=n<w.length?w[n]:'The end';$('b').textContent=n<w.length?'Said it':'Start over'};f();$('b').onclick=()=>{n=n<w.length?n+1:0;f()};bindCode(COUCH);hints("It has arms, and you'd watch a movie on it.",'the couch, under the cushions')},
  final(){V.innerHTML=`<h2>Last riddle. This is the present</h2><div class="card"><p class="riddle">${END.riddle}</p>${codeForm('Code on it')}</div>`;bindCode(PRESENT);hints(END.hint,END.at)},
  win(){V.innerHTML=`<h1>You found it</h1><div class="card"><div class="big letter" style="font-size:88px">${mmss(st.end-st.s)}</div><p>If you beat ${rival()} here, you unwrap. If not, you're making the cocoa.</p><p>Merry Christmas to you both.</p></div>${st.film||st.filmed?'<div class="card" id="fc"><p>Still filming. Keep it running for the unwrapping, then stop.</p><button id="fs">Stop and get my video</button></div>':''}<button class="quiet" id="x">Start over</button>${Array.from({length:24},(_,i)=>`<span class="conf" style="left:${i*4.2}%;background:${['#fff3dc','#ef3a55','#189a5c'][i%3]};animation-delay:-${(i*7%40)/10}s"></span>`).join('')}`;
-  if($('fs'))$('fs').onclick=async()=>{$('fs').disabled=true;$('fs').textContent='Getting your video';st.film=0;st.filmed=1;save();await F.off();let c=[];try{c=await F.clips()}catch(e){}
-   $('fc').innerHTML=c.length?`<p>${c.length>1?'Your video is in '+c.length+' parts, because the phone locked or switched apps. ':''}Save it before you start over.</p>`+c.map((f,i)=>`<button data-i="${i}">Save video ${c.length>1?i+1:''} (${Math.max(1,Math.round(f.size/1e6))} MB)</button>`).join(''):"<p>No video was saved on this phone.</p>";
-   $('fc').querySelectorAll('button').forEach(b=>b.onclick=()=>give(c[b.dataset.i]))};if(st.filmed&&!st.film)$('fs').click();
+  if($('fs'))$('fs').onclick=async()=>{$('fs').disabled=true;$('fs').textContent='Getting your video';st.film=0;st.filmed=1;save();await F.off();let c=[],bad=0;try{c=await F.clips()}catch(e){bad=1}const u=c.map(f=>URL.createObjectURL(f));
+   $('fc').innerHTML=c.length?`<p>${c.length>1?'Your video is in '+c.length+' parts, because the phone locked or switched apps. ':''}Save it before you start over.</p>`+c.map((f,i)=>`<video controls playsinline preload="metadata" src="${u[i]}" style="width:100%;border-radius:14px;background:#000"></video><button data-i="${i}">Save video ${c.length>1?i+1:''} (${Math.max(1,Math.round(f.size/1e6))} MB)</button><a href="${u[i]}" download="${f.name}" style="color:inherit;text-align:center;padding:12px">Didn't work? Download it instead</a>`).join('')+'<p>On iPhone, downloads go to the Files app, in Downloads.</p>':bad?"<p>The video couldn't be read. Refresh this page to try again. Don't start over yet.</p>":"<p>No video was saved on this phone.</p>";
+   $('fc').querySelectorAll('button').forEach(b=>b.onclick=()=>give(c[b.dataset.i],b.nextElementSibling))};if(st.filmed&&!st.film)$('fs').click();
   let n=0;$('x').onclick=async()=>{if(!n++)return $('x').textContent='Tap again to erase this run'+(st.film||st.filmed?' and its video':'');await F.off();await F.wipe();st=null;save();document.body.className='';render()}}
  })[k]();
 }
@@ -137,18 +137,17 @@ const F={stream:null,rec:null,lock:null,
    try{this.stream=await g({video:v,audio:true})}catch(e){this.stream=await g({video:v})}
    const type=['video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4','video/webm;codecs=vp8,opus','video/webm'].find(t=>MediaRecorder.isTypeSupported(t))||'';
    const rec=this.rec=new MediaRecorder(this.stream,{...(type&&{mimeType:type}),videoBitsPerSecond:1000000}),clip=Date.now();
-   this.w=Promise.resolve();rec.ondataavailable=e=>{if(e.data.size)this.w=this.w.then(()=>this.tx('readwrite',o=>o.add({clip,type:rec.mimeType,blob:e.data}))).catch(()=>{this.full=1})};
+   this.w=Promise.resolve();rec.ondataavailable=e=>{if(e.data.size)this.w=this.w.then(()=>e.data.arrayBuffer()).then(blob=>this.tx('readwrite',o=>o.add({clip,type:rec.mimeType,blob}))).catch(()=>{this.full=1})};
    this.stream.getVideoTracks()[0].onended=()=>{this.off()};rec.start(3000);
    $('cam').querySelector('video').srcObject=this.stream;$('cam').hidden=false;
    try{this.lock=await navigator.wakeLock?.request('screen')}catch(e){}
   }catch(e){this.stream?.getTracks().forEach(t=>t.stop());this.stream=null;throw e}finally{this.busy=0}},
  async off(){const r=this.rec,s=this.stream;this.rec=this.stream=null;$('cam').hidden=true;
   if(r&&r.state!=='inactive')await new Promise(y=>{r.onstop=y;r.stop()});s?.getTracks().forEach(t=>t.stop());await this.w;this.lock?.release?.().catch(()=>{});this.lock=null},
- async clips(){const m=new Map();for(const x of await this.tx('readonly',o=>o.getAll())){if(!m.has(x.clip))m.set(x.clip,[]);m.get(x.clip).push(x)}
+ async clips(){const m=new Map();for(const x of await this.tx('readonly',o=>o.getAll())){if(!m.has(x.clip))m.set(x.clip,[]);x.blob=x.blob instanceof Blob?await x.blob.arrayBuffer():x.blob;m.get(x.clip).push(x)}
   return[...m.values()].map((a,i)=>{const t=a[0].type.split(';')[0]||'video/webm';return new File(a.map(x=>x.blob),`christmas-race-${st.c}-${i+1}.${t.includes('mp4')?'mp4':'webm'}`,{type:t})})},
  wipe(){return this.tx('readwrite',o=>o.clear()).catch(()=>{})}};
-async function give(f){if(/iPhone|iPad|Android/.test(navigator.userAgent)&&navigator.canShare?.({files:[f]})){try{return await navigator.share({files:[f]})}catch(e){if(e.name==='AbortError')return}}
- const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
+async function give(f,a){if(/iPhone|iPad|Android/.test(navigator.userAgent)&&navigator.canShare?.({files:[f]})){try{return await navigator.share({files:[f]})}catch(e){if(e.name==='AbortError')return}}a.click()}
 document.addEventListener('visibilitychange',async()=>{if(!st?.film)return;if(document.hidden)await F.off();else F.on().catch(()=>{})});
 function setup(){show('setup');$('setup').innerHTML='<h1>Setup for the hider</h1><div class="card"><p><b>This page gives everything away.</b> If you\'re racing, go back.</p><button id="rv">Show me the answers</button></div><button class="quiet" id="bk">Back</button>';$('bk').onclick=()=>{show('home')};
  $('rv').onclick=()=>{const sl=[...Object.values(S).map(s=>[s.code,s.put]),[COUCH,'under the couch cushions'],[PRESENT,'on the present, in the dryer']];
